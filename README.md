@@ -89,7 +89,7 @@ Más detalle técnico en [STACK.md](STACK.md).
 
 ```bash
 # 1. Entra a la carpeta del proyecto
-cd C:\Users\USUARIO\Dev\myprojects\doom
+cd doom
 
 # 2. Instala dependencias
 npm install
