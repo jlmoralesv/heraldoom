@@ -1,5 +1,5 @@
 {
-  "name": "arcana-doom-sim",
+  "name": "heraldoom",
   "private": true,
   "version": "1.0.0",
   "description": "Simulador de hechicería verde controlado con gestos de las manos (MediaPipe + Canvas)",

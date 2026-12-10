@@ -1,4 +1,4 @@
-# ARCANA — Stack técnico
+# HERALDOOM — Stack técnico
 
 Simulador de hechicería verde controlado con las manos frente a la cámara web.
 Todo corre en el navegador, en tiempo real (30–60 FPS), sin servidor de IA.

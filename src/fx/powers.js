@@ -32,12 +32,13 @@ export class Powers {
     this.flash = 0;
     this.shake = 0;
     this.active = new Set();
+    this.strikes = []; // rayos grandes que duran unos fotogramas
   }
 
   stateFor(hand) {
     let s = this.state.get(hand.key);
     if (!s) {
-      s = { circle: 0, orb: 0, fire: 0, spin: Math.random() < 0.5 ? 1 : -1, offset: Math.random() * 6, emit: 0 };
+      s = { circle: 0, orb: 0, fire: 0, on: {}, spin: Math.random() < 0.5 ? 1 : -1, offset: Math.random() * 6, emit: 0 };
       this.state.set(hand.key, s);
     }
     return s;
@@ -77,24 +78,33 @@ export class Powers {
     } else {
       this.converging = false;
     }
+    if (convTarget && !this.convOn) this.sfx.event('converge_summon');
+    this.convOn = !!convTarget;
     this.converge = approach(this.converge, convTarget, dt);
 
-    let humLevel = this.converge;
-    let fireLevel = 0;
+    const lv = { rune: 0, orb: 0, fire: 0, converge: this.converge, fireCharge: 0 };
 
     // ---- Poderes por mano ----
     for (const h of hands) {
       const s = this.stateFor(h);
       const on = h.present;
-      s.circle = approach(s.circle, on && h.gesture === 'open' && !this.converging ? 1 : 0, dt);
-      s.orb = approach(s.orb, on && h.gesture === 'claw' && !this.converging ? 1 : 0, dt);
-      s.fire = approach(s.fire, on && h.gesture === 'fist' ? 1 : 0, dt);
+      const tc = on && h.gesture === 'open' && !this.converging;
+      const to = on && h.gesture === 'claw' && !this.converging;
+      const tf = on && h.gesture === 'fist';
+      // Sonido de invocación en el instante en que aparece cada poder
+      if (tc && !s.on.circle && !h.burstPending) this.sfx.event('rune_summon');
+      if (to && !s.on.orb) this.sfx.event('orb_summon');
+      if (tf && !s.on.fire) this.sfx.event('fire_ignite');
+      s.on = { circle: tc, orb: to, fire: tf };
+      s.circle = approach(s.circle, tc ? 1 : 0, dt);
+      s.orb = approach(s.orb, to ? 1 : 0, dt);
+      s.fire = approach(s.fire, tf ? 1 : 0, dt);
       const scale = h.size / 120;
 
       // Círculo rúnico sobre la palma
       if (s.circle > 0.01) {
         this.active.add('circle');
-        humLevel = Math.max(humLevel, s.circle * 0.7);
+        lv.rune = Math.max(lv.rune, s.circle);
         const R = h.size * F.circleRadius * easeOutBack(Math.min(1, s.circle));
         this.circle.draw(ctx, h.center.x, h.center.y, h.axes, R, t, Math.min(1, s.circle * 1.3), {
           spin: s.spin,
@@ -133,7 +143,7 @@ export class Powers {
       // Orbe en la mano en garra
       if (s.orb > 0.01) {
         this.active.add('orb');
-        humLevel = Math.max(humLevel, s.orb * 0.8);
+        lv.orb = Math.max(lv.orb, s.orb);
         const tx = TIPS.reduce((a, i) => a + h.pts[i].x, 0) / 5;
         const ty = TIPS.reduce((a, i) => a + h.pts[i].y, 0) / 5;
         const ox = h.center.x + (tx - h.center.x) * 0.55;
@@ -156,50 +166,93 @@ export class Powers {
         }
       }
 
-      // Fuego verde en el puño (se intensifica con la carga)
+      // Fuego verde + rayos en el puño (todo crece con la carga)
       if (s.fire > 0.01) {
         this.active.add('fire');
         const charge = Math.min(h.fistCharge, 2.5);
-        const k = s.fire * (0.55 + (charge / 2.5) * 0.9);
-        fireLevel = Math.max(fireLevel, k);
+        const c01 = charge / 2.5;
+        const k = s.fire * (0.55 + c01 * 0.9);
+        lv.fire = Math.max(lv.fire, Math.min(1, k));
+        lv.fireCharge = Math.max(lv.fireCharge, c01);
+        const KN = [5, 9, 13, 17, 6, 10, 14, 18, 3, 4, 2];
 
-        const glow = ctx.createRadialGradient(h.center.x, h.center.y, 0, h.center.x, h.center.y, h.size * 1.6 * k);
-        glow.addColorStop(0, `rgba(90,255,130,${0.35 * s.fire})`);
+        // Resplandor que parpadea con la electricidad
+        const flicker = 0.7 + Math.random() * 0.6;
+        const gr = h.size * (1.6 + c01 * 0.9) * k + 1;
+        const glow = ctx.createRadialGradient(h.center.x, h.center.y, 0, h.center.x, h.center.y, gr);
+        glow.addColorStop(0, `rgba(110,255,150,${0.28 * s.fire * flicker})`);
         glow.addColorStop(1, 'rgba(0,0,0,0)');
         ctx.fillStyle = glow;
         ctx.beginPath();
-        ctx.arc(h.center.x, h.center.y, h.size * 1.6 * k + 1, 0, Math.PI * 2);
+        ctx.arc(h.center.x, h.center.y, gr, 0, Math.PI * 2);
         ctx.fill();
 
-        const sources = [5, 9, 13, 17, 6, 10, 14, 18, 0];
-        let n = dt * 75 * k;
+        // Llamas
+        let n = dt * (70 + 60 * c01) * s.fire;
         while (n > 0) {
           if (n < 1 && Math.random() > n) break;
           n--;
-          const src = h.pts[sources[(Math.random() * sources.length) | 0]];
+          const src = h.pts[KN[(Math.random() * 9) | 0]];
           const j = h.size * 0.18;
           P.flame(
             src.x + rand(-j, j),
             src.y + rand(-j, j),
             h.size * rand(0.16, 0.32) * (0.8 + charge * 0.2),
             rand(-25, 25) * scale,
-            -h.size * rand(1.2, 2.6),
+            -h.size * rand(1.5, 3.2) * (1 + c01 * 0.4),
           );
         }
-        if (charge > 0.9 && Math.random() < 0.25 * k) {
-          const a = Math.random() * Math.PI * 2;
-          const r1 = h.size * 0.6;
-          const r2 = h.size * (1.1 + Math.random() * 0.5);
-          bolt(
-            ctx,
-            h.center.x + Math.cos(a) * r1,
-            h.center.y + Math.sin(a) * r1,
-            h.center.x + Math.cos(a + 0.5) * r2,
-            h.center.y + Math.sin(a + 0.5) * r2,
-            { width: 1.1 * scale, alpha: 0.9, branches: 1 },
-          );
-          this.sfx.zap(0.3);
+
+        // 1) Piel eléctrica: arcos cortos que saltan entre nudillos y dedos
+        const skin = Math.round((1 + Math.random() * (2 + c01 * 4)) * s.fire);
+        for (let i = 0; i < skin; i++) {
+          const a = h.pts[KN[(Math.random() * KN.length) | 0]];
+          const b = h.pts[KN[(Math.random() * KN.length) | 0]];
+          if (a === b || d2(a, b) > h.size * 1.1) continue;
+          bolt(ctx, a.x, a.y, b.x, b.y, { width: 0.8 * scale, alpha: 0.85 * s.fire, jag: 0.4, branches: 0 });
         }
+
+        // 2) Tentáculos: rayos que brotan del puño (sobre todo hacia arriba, como las llamas)
+        s.arcs ??= [];
+        const want = Math.round((3 + c01 * 5) * s.fire);
+        const newArc = () => {
+          const up = Math.random() < 0.88;
+          return {
+            src: KN[(Math.random() * KN.length) | 0],
+            ang: up ? -Math.PI / 2 + rand(-1.2, 1.2) : rand(-Math.PI, 0.3),
+            len: h.size * rand(0.7, 1.3) * (1 + c01 * 0.8),
+            curl: rand(-0.5, 0.5),
+            life: rand(0.06, 0.2),
+            fresh: true,
+          };
+        };
+        while (s.arcs.length < want) s.arcs.push(newArc());
+        if (s.arcs.length > want) s.arcs.length = want;
+        for (let i = 0; i < s.arcs.length; i++) {
+          let A = s.arcs[i];
+          A.life -= dt;
+          if (A.life <= 0) A = s.arcs[i] = newArc();
+          const o = h.pts[A.src];
+          const ang = A.ang + A.curl * Math.sin(t * 12 + i);
+          const ex = o.x + Math.cos(ang) * A.len;
+          const ey = o.y + Math.sin(ang) * A.len;
+          bolt(ctx, o.x, o.y, ex, ey, { width: (0.9 + c01 * 0.9) * scale, alpha: s.fire, jag: 0.3, branches: 2 });
+          if (A.fresh) {
+            A.fresh = false;
+            for (let j = 0; j < 3; j++) P.spark(ex, ey, h.size * 2.5, scale * 0.8);
+            this.sfx.zap(0.35 + c01 * 0.3);
+          }
+        }
+
+        // 3) Descargas mayores cuando el puño está muy cargado
+        if (charge > 1.1 && Math.random() < dt * (1.5 + c01 * 4)) {
+          const ang = -Math.PI / 2 + rand(-1.2, 1.2);
+          this.strikes.push({ hand: h, ang, len: h.size * rand(2.4, 3.8), width: 2.2 * scale, life: 0.14, scale });
+          this.flash = Math.max(this.flash, 0.1);
+          this.sfx.zap(0.9);
+        }
+      } else if (s.arcs) {
+        s.arcs.length = 0;
       }
 
       // Explosión al abrir un puño cargado
@@ -211,6 +264,10 @@ export class Powers {
         for (let i = 0; i < 30; i++) P.ember(h.center.x + rand(-1, 1) * h.size, h.center.y + rand(-1, 1) * h.size, scale * 1.4);
         this.flash = Math.min(1, 0.35 + c * 0.3);
         this.shake = h.size * 0.08 * (1 + c);
+        for (let i = 0; i < 10 + c * 5; i++) {
+          const ang = (i / (10 + c * 5)) * Math.PI * 2 + rand(-0.2, 0.2);
+          this.strikes.push({ x: h.center.x, y: h.center.y, ang, len: h.size * rand(2.5, 4.5) * (1 + c * 0.3), width: 2.4 * scale, life: rand(0.12, 0.28), scale });
+        }
         this.sfx.burst(c);
       }
     }
@@ -242,6 +299,25 @@ export class Powers {
       }
     }
 
+    // ---- Rayos grandes (descargas y explosiones) ----
+    for (let i = this.strikes.length - 1; i >= 0; i--) {
+      const S = this.strikes[i];
+      S.life -= dt;
+      if (S.life <= 0) {
+        this.strikes.splice(i, 1);
+        continue;
+      }
+      const ox = S.hand ? S.hand.center.x : S.x;
+      const oy = S.hand ? S.hand.center.y : S.y;
+      const ex = ox + Math.cos(S.ang) * S.len;
+      const ey = oy + Math.sin(S.ang) * S.len;
+      bolt(ctx, ox, oy, ex, ey, { width: S.width, alpha: Math.min(1, S.life * 10), jag: 0.25, branches: 4 });
+      if (!S.sparked) {
+        S.sparked = true;
+        for (let j = 0; j < 6; j++) P.spark(ex, ey, S.len * 1.5, S.scale);
+      }
+    }
+
     // ---- Partículas globales ----
     P.update(dt);
     P.draw(ctx, this.circle, t);
@@ -249,7 +325,7 @@ export class Powers {
 
     this.flash = Math.max(0, this.flash - dt * 2.2);
     this.shake = Math.max(0, this.shake - dt * this.shake * 6 - dt * 2);
-    this.sfx.setLevels(humLevel, fireLevel);
+    this.sfx.setLevels(lv);
 
     // Limpieza de estados de manos que ya no existen
     for (const [key, s] of this.state) {

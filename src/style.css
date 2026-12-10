@@ -33,8 +33,7 @@ html, body {
   pointer-events: none;
   text-shadow: 0 0 12px var(--green), 0 0 30px rgba(93, 255, 138, 0.4);
 }
-.hud-title h1 { font-size: 30px; letter-spacing: 10px; color: var(--green); }
-.hud-title p { font-size: 12px; letter-spacing: 3px; opacity: 0.75; }
+.hud-title h1 { font-size: 28px; letter-spacing: 8px; color: var(--green); }
 
 .hud-legend {
   position: fixed;
@@ -115,8 +114,8 @@ html, body {
   box-shadow: 0 0 60px rgba(93, 255, 138, 0.15);
 }
 .panel h1 {
-  font-size: 44px;
-  letter-spacing: 14px;
+  font-size: 38px;
+  letter-spacing: 8px;
   color: var(--green);
   text-shadow: 0 0 18px var(--green);
   margin-bottom: 12px;
