@@ -1,0 +1,11 @@
+node_modules
+dist
+public/mediapipe
+public/models
+Claude outputs/
+.env*
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
